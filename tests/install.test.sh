@@ -12,15 +12,21 @@ checks=0
 assert() { "$@" || { printf 'Assertion failed: %s\n' "$*" >&2; exit 1; }; checks=$((checks + 1)); }
 run() { (cd "$project" && env HOME="$test_home" bash "$installer" "$@"); }
 reject() { if run "$@" >"$test_root/rejection.log" 2>&1; then printf 'Unexpected success: %s\n' "$*" >&2; exit 1; fi; checks=$((checks + 1)); }
-run --preview
-assert test ! -e "$project/.agents"
+preview=$(run --preview)
+assert test -z "$(ls -A "$project")"
 run
 for agent_dir in .agents .claude; do
     for skill in echo progress-reporting spec-maxx-refine; do
         assert diff -qr "$fixture/skills/$skill" "$project/$agent_dir/skills/$skill"
     done
 done
-assert test "$(run | grep -c '^Unchanged:')" -eq 6
+definition="$fixture/skills/review-adherence/AGENT.toml"
+assert cmp "$definition" "$project/.codex/agents/review-adherence.toml"
+claude_agent="$project/.claude/agents/review-adherence.md"
+assert grep -Fxq "name: 'review-adherence'" "$claude_agent"
+assert grep -Fq "user''s request" "$claude_agent"
+assert grep -Fq 'Read the changes' "$claude_agent"
+assert test "$(run | grep -c '^Unchanged:')" -eq "$(printf '%s\n' "$preview" | grep -c '^Would install:')"
 printf '\nLocal edit.\n' >> "$project/.agents/skills/echo/SKILL.md"
 reject
 assert grep -q 'Local edit' "$project/.agents/skills/echo/SKILL.md"
@@ -43,6 +49,15 @@ assert test -f "$test_home/.claude/skills/progress-reporting/SKILL.md"
 assert test -f "$test_home/.claude/skills/spec-maxx-refine/SKILL.md"
 fresh="$test_root/explicit project"
 mkdir "$fresh"
+for invalid in 'model = "unknown"' 'unterminated assignment'; do
+    printf '\n%s\n' "$invalid" >> "$definition"
+    for target in codex claude-code; do
+        reject --project-path "$fresh" --skills echo,review-adherence --agent "$target" --replace
+        assert grep -Fq 'AGENT.toml' "$test_root/rejection.log"
+        assert test -z "$(ls -A "$fresh")"
+    done
+    cp "$repository/skills/review-adherence/AGENT.toml" "$definition"
+done
 reject --project-path "$fresh" --skills echo,missing
 assert test ! -e "$fresh/.agents"
 run --project-path "$fresh" --agent claude-code --skills echo

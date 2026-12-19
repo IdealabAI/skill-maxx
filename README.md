@@ -4,6 +4,8 @@ This repository distributes Markdown skills for Codex and Claude Code. The nativ
 
 ## Available Skills
 
+The `review-adherence` skill asks its companion agent to review repository changes against the applicable skill instructions. A project install for both clients registers the agent as `.codex/agents/review-adherence.toml` for Codex and `.claude/agents/review-adherence.md` for Claude Code.
+
 The `progress-reporting` skill maintains a timestamped task folder in the working directory's `agent-work-logs/` directory while an agent implements a detailed plan. The folder contains Markdown files for progress, the implementation plan, the initiating user prompt, and the completion report. The progress file includes configuration information, a checklist, timestamped updates, and usage information when available. The completion report includes outcome, token usage, timing, and improvement tables. The agent selects the skill automatically for relevant implementation work, or the user can invoke it explicitly. The agent appends `AGENTS OK` while the reported task is active, including its completion response.
 
 The `echo` skill provides a single-invocation installation test. The agent repeats the supplied payload and appends a newline followed by `HELLO TEST`. Later messages receive normal responses. An invocation without a payload returns only `HELLO TEST`.
@@ -41,6 +43,9 @@ The following PowerShell commands run from the cloned repository. Users should s
 .\scripts\install.ps1 -Agent claude-code -Skills echo -ProjectPath 'C:\Code\My Project'
 .\scripts\install.ps1 -Agent codex -Skills spec-maxx-refine -ProjectPath 'C:\Code\My Project'
 
+# This command installs the review skill and registers its agent for both clients.
+.\scripts\install.ps1 -Skills review-adherence -ProjectPath 'C:\Code\My Project'
+
 # These commands install skills for the current Windows user across projects.
 .\scripts\install.ps1 -Scope global -Agent codex
 .\scripts\install.ps1 -Scope global -Agent claude-code
@@ -71,6 +76,9 @@ The following commands run from the cloned repository. Users should substitute t
 /bin/bash scripts/install.sh --agent claude-code --skills echo --project-path "$HOME/Code/My Project"
 /bin/bash scripts/install.sh --agent codex --skills spec-maxx-refine --project-path "$HOME/Code/My Project"
 
+# This command installs the review skill and registers its agent for both clients.
+/bin/bash scripts/install.sh --skills review-adherence --project-path "$HOME/Code/My Project"
+
 # These commands install skills for the current macOS user across projects.
 /bin/bash scripts/install.sh --scope global --agent codex
 /bin/bash scripts/install.sh --scope global --agent claude-code
@@ -92,16 +100,16 @@ Both scripts implement the same options and behavior. PowerShell accepts skill n
 | Validation without writes | `-Preview` | `--preview` | Disabled |
 | Replacement of different content | `-Replace` | `--replace` | Disabled |
 
-| Agent and scope | Installed directory |
-| --- | --- |
-| Codex project | `<project>/.agents/skills/<skill-name>/` |
-| Codex global | `<user-home>/.agents/skills/<skill-name>/` |
-| Claude Code project | `<project>/.claude/skills/<skill-name>/` |
-| Claude Code global | `<user-home>/.claude/skills/<skill-name>/` |
+| Agent and scope | Installed skill directory | Agent file when the skill includes `AGENT.toml` |
+| --- | --- | --- |
+| Codex project | `<project>/.agents/skills/<skill-name>/` | `<project>/.codex/agents/<skill-name>.toml` |
+| Codex global | `<user-home>/.agents/skills/<skill-name>/` | `<user-home>/.codex/agents/<skill-name>.toml` |
+| Claude Code project | `<project>/.claude/skills/<skill-name>/` | `<project>/.claude/agents/<skill-name>.md` |
+| Claude Code global | `<user-home>/.claude/skills/<skill-name>/` | `<user-home>/.claude/agents/<skill-name>.md` |
 
 The Windows installer uses `USERPROFILE` as the user home; the macOS installer uses `HOME`. Global scope means the current user, and it cannot be combined with an explicit project path. These paths follow the [Codex skill documentation](https://learn.chatgpt.com/docs/build-skills) and the [Claude Code skill documentation](https://code.claude.com/docs/en/skills). Client-specific configuration or managed policy can restrict discovery; the installer targets the standard local discovery directories.
 
-The scripts validate all selected sources and destinations before copying. An identical existing skill is left unchanged. Different existing content causes an error unless replacement is enabled. Replacement copies the whole selected skill folder, including resources, and removes obsolete files from that folder while preserving other skills. Source and destination trees must contain ordinary files and directories; the installers reject links and Windows junctions. Users should avoid running simultaneous installations into the same directory.
+The scripts validate all selected sources and destinations before copying. For either client, a malformed agent definition or an unsupported field stops the entire install before any skill or agent changes. Preview shows the skill and agent destinations. The installer skips identical content and requires the replacement flag for a differing skill folder or agent file. Replacement copies the whole selected skill folder, including resources, and removes obsolete files from that folder while preserving other skills. Source and destination trees must contain ordinary files and directories; the installers reject links and Windows junctions. Users should avoid running simultaneous installations into the same directory.
 
 Validation failures return a nonzero exit code. Each changed skill is staged before replacement, and the previous copy is restored if the final move fails. A runtime failure after earlier skills have installed can leave those earlier skills updated; the installation is not a transaction across all selected skills. Users can correct the reported error and rerun the command.
 
@@ -241,6 +249,8 @@ Users can update their source checkout with `git pull --ff-only` and rerun the i
 
 Users can uninstall a skill by deleting only its named folder from the appropriate destination listed above. For example, removing the global echo test means deleting `<user-home>/.agents/skills/echo` and/or `<user-home>/.claude/skills/echo`. Users should confirm those folders contain the test installation before deleting them and start a fresh session afterward. Removal does not delete reports or the source checkout.
 
+For a skill with a companion agent, users should also remove its registered agent file from each installed client and scope. Removing `AGENT.toml` from a source skill does not remove a previously registered agent when the installer runs again.
+
 ## Skill Creation Scripts
 
 Developers can create a new skill with `scripts/newskill.ps1` on Windows or `scripts/newskill.sh` on macOS. Each script requires exactly one skill name and creates `skills/<skill-name>/SKILL.md` in this repository. The scripts locate the repository relative to their own location, so the destination does not depend on the terminal's current directory. Windows PowerShell 5.1 and Bash 3.2 are supported, with no additional runtime dependencies.
@@ -250,6 +260,12 @@ The following PowerShell commands run from this checkout on Windows. Developers 
 ```powershell
 Set-Location 'C:\Code\Idealab\skill-maxx'
 .\scripts\newskill.ps1 -Name my-new-skill
+```
+
+The optional PowerShell switch `-WithAgent` creates a companion `AGENT.toml` beside `SKILL.md`. The generator fills in the skill name and adds TODO placeholders for the agent description and instructions.
+
+```powershell
+.\scripts\newskill.ps1 -Name my-reviewer -WithAgent
 ```
 
 The following Bash command runs from the repository root on macOS:
@@ -286,6 +302,26 @@ The following commands install the new skill for both Codex and Claude Code in a
 ```
 
 New skills automatically support the installers' existing agent selection, project and global scopes, preview mode, replacement options, and resource copying. The default `all` selection discovers the new folder. Developers can add supporting scripts, references, or assets inside that folder, and both installers copy the entire skill folder. No installer registration or manual skill list update is required.
+
+## Companion Agent Definition
+
+Developers can add `AGENT.toml` at the root of any skill folder. Codex receives the original file byte for byte. Claude Code receives Markdown with `name` and `description` in YAML frontmatter and the text of `developer_instructions` as the prompt. [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [Claude Code subagents](https://code.claude.com/docs/en/sub-agents#write-subagent-files)
+
+```toml
+name = "my-reviewer"
+description = "Reviews changes for adherence to the project's conventions."
+developer_instructions = """
+Read the changed files and the applicable project instructions.
+Report each deviation with the file, line number, and relevant instruction.
+"""
+```
+
+Both installers validate the same portable subset of TOML using the tools included with their operating systems.
+
+- The UTF-8 file must contain each of the three fields above exactly once. Each value must contain text, and `name` must match the skill folder.
+- The fields accept double-quoted strings on one line. For multiline instructions, place the opening `"""` immediately before a newline and the closing `"""` on its own line. Literal quotes can appear inside the multiline body.
+- Strings support `\"` for a quote and `\\` for a backslash. Blank lines and `#` comments are allowed between fields. A `#` inside a string is part of its value.
+- Other fields, tables, string formats, and escape sequences produce a validation error for every target, including Codex-only installs.
 
 ## Skill Development and Automated Validation
 

@@ -63,7 +63,34 @@ fi
 [ "${#skills[@]}" -gt 0 ] || fail 'Select at least one skill.'
 agents=("$agent")
 if [ "$agent" = both ]; then agents=(codex claude-code); fi
-sources=() destinations=() statuses=()
+sources=() destinations=() statuses=() markdowns=()
+plan_install() {
+    local source=$1 destination=$2 markdown=$3 cursor status=install
+    case "$destination/" in "$source_root/"*) fail 'Source and destination skill trees must not overlap.' ;; esac
+    case "$source_root/" in "$destination/"*) fail 'Source and destination skill trees must not overlap.' ;; esac
+    assert_no_links "$destination"
+    cursor=$(dirname "$destination")
+    while [ ! -e "$cursor" ]; do cursor=$(dirname "$cursor"); done
+    [ -d "$cursor" ] || fail "A destination parent is not a directory: $cursor"
+    if [ -e "$destination" ]; then
+        if [ -d "$source" ]; then
+            [ -d "$destination" ] || fail "The destination is not a directory: $destination"
+            assert_tree "$destination"
+            if diff -qr "$source" "$destination" >/dev/null; then status=unchanged; fi
+        else
+            [ -f "$destination" ] || fail "The destination is not an ordinary file: $destination"
+            if [ -n "$markdown" ]; then
+                if cmp -s "$destination" <(printf '%s' "$markdown"); then status=unchanged; fi
+            elif cmp -s "$source" "$destination"; then status=unchanged
+            fi
+        fi
+        if [ "$status" != unchanged ] && ! $replace; then fail "Different content exists at $destination. Use --replace to replace it."; fi
+    fi
+    sources[${#sources[@]}]=$source
+    destinations[${#destinations[@]}]=$destination
+    statuses[${#statuses[@]}]=$status
+    markdowns[${#markdowns[@]}]=$markdown
+}
 for skill in "${skills[@]}"; do
     [[ "$skill" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] && [ "${#skill}" -le 64 ] || fail "Invalid skill name: $skill"
     source="$source_root/$skill"
@@ -76,27 +103,28 @@ for skill in "${skills[@]}"; do
     [ "$(printf '%s\n' "$metadata" | head -n 2)" = "$expected" ] || fail "Invalid skill metadata: $skill"
     printf '%s\n' "$metadata" | sed -n '3p' | grep -Eq '^description: .+' || fail "Missing description: $skill"
     [ "$(printf '%s\n' "$metadata" | sed -n '4p')" = '---' ] || fail "Invalid frontmatter: $skill"
+    definition="$source/AGENT.toml"
+    if [ -e "$definition" ]; then
+        [ -f "$definition" ] || fail "Expected an ordinary file: $definition"
+        iconv -f UTF-8 -t UTF-8 "$definition" >/dev/null || fail "Invalid UTF-8: $definition"
+        # Check bytes that a line-oriented awk reader cannot distinguish.
+        if IFS= read -r -d '' contents < "$definition"; then fail "Unexpected NUL byte: $definition"; fi
+        case "$contents" in *$'\r') fail "Unpaired carriage return: $definition" ;; esac
+        # The sentinel preserves trailing newlines through command substitution.
+        rendered=$(LC_ALL=C awk -v skill="$skill" -f "$(dirname "$source_root")/scripts/agent-markdown.awk" "$definition" && printf .) || fail "Invalid agent definition: $definition"
+        rendered=${rendered%.}
+    fi
     for target_agent in "${agents[@]}"; do
         relative_root=.agents/skills
         if [ "$target_agent" = claude-code ]; then relative_root=.claude/skills; fi
-        destination="$base/$relative_root/$skill"
-        case "$destination/" in "$source_root/"*) fail 'Source and destination skill trees must not overlap.' ;; esac
-        case "$source_root/" in "$destination/"*) fail 'Source and destination skill trees must not overlap.' ;; esac
-        assert_no_links "$destination"
-        cursor=$(dirname "$destination")
-        while [ ! -e "$cursor" ]; do cursor=$(dirname "$cursor"); done
-        [ -d "$cursor" ] || fail "A destination parent is not a directory: $cursor"
-        status=install
-        if [ -e "$destination" ]; then
-            [ -d "$destination" ] || fail "The destination is not a directory: $destination"
-            assert_tree "$destination"
-            if diff -qr "$source" "$destination" >/dev/null; then status=unchanged
-            elif ! $replace; then fail "Different content exists at $destination. Use --replace to replace this skill."
+        plan_install "$source" "$base/$relative_root/$skill" ''
+        if [ -f "$definition" ]; then
+            if [ "$target_agent" = codex ]; then
+                plan_install "$definition" "$base/.codex/agents/$skill.toml" ''
+            else
+                plan_install "$definition" "$base/.claude/agents/$skill.md" "$rendered"
             fi
         fi
-        sources[${#sources[@]}]=$source
-        destinations[${#destinations[@]}]=$destination
-        statuses[${#statuses[@]}]=$status
     done
 done
 for ((i=0; i<${#sources[@]}; i++)); do
@@ -107,14 +135,17 @@ for ((i=0; i<${#sources[@]}; i++)); do
     root=$(dirname "$destination")
     mkdir -p "$root"
     stage=$(mktemp -d "$root/.skill-stage-XXXXXXXX")
-    if ! cp -R "${sources[$i]}/." "$stage/"; then rm -rf "$stage"; fail "Cannot stage $destination"; fi
-    backup="${stage}-backup"
+    if [ -n "${markdowns[$i]}" ]; then
+        printf '%s' "${markdowns[$i]}" > "$stage/new" || { rm -rf "$stage"; fail "Cannot stage $destination"; }
+    elif ! cp -R "${sources[$i]}" "$stage/new"; then rm -rf "$stage"; fail "Cannot stage $destination"
+    fi
+    backup="$stage/previous"
     if [ -e "$destination" ]; then mv "$destination" "$backup"; fi
-    if ! mv "$stage" "$destination"; then
-        if [ -d "$backup" ]; then mv "$backup" "$destination"; fi
+    if ! mv "$stage/new" "$destination"; then
+        if [ -e "$backup" ]; then mv "$backup" "$destination" || fail "Recovery copy retained at $backup"; fi
         rm -rf "$stage"
         fail "Cannot install $destination"
     fi
-    if [ -d "$backup" ]; then rm -rf "$backup"; fi
+    rm -rf "$stage"
     printf 'Installed: %s\n' "$destination"
 done

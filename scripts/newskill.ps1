@@ -5,6 +5,8 @@ This script creates a skill scaffold in this repository.
 This script requires Windows PowerShell 5.1 or later and never overwrites an existing skill.
 .PARAMETER Name
 The required skill name uses lowercase letters, digits, and single hyphen separators.
+.PARAMETER WithAgent
+This switch adds an AGENT.toml template for a companion agent.
 .EXAMPLE
  .\scripts\newskill.ps1 my-new-skill
 .EXAMPLE
@@ -12,7 +14,8 @@ The required skill name uses lowercase letters, digits, and single hyphen separa
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
-    [Parameter(Position = 0)][string]$Name
+    [Parameter(Position = 0)][string]$Name,
+    [switch]$WithAgent
 )
 $ErrorActionPreference = 'Stop'
 
@@ -64,15 +67,38 @@ try {
         "TODO $dash Replace this paragraph with the skill instructions."
     ) -join "`n"
     $encoding = New-Object System.Text.UTF8Encoding($false)
-    $bytes = $encoding.GetBytes($content + "`n")
-    New-Item -ItemType Directory -Path $destination | Out-Null
+    # Publish the complete scaffold together, even when two files are requested.
+    $stage = Join-Path $sourceRoot ('.newskill-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    try {
+        [IO.File]::WriteAllText((Join-Path $stage 'SKILL.md'), $content + "`n", $encoding)
+        if ($WithAgent) {
+            $agentContent = @(
+                ('name = "' + $Name + '"')
+                'description = "TODO: Describe when to use this agent."'
+                ''
+                'developer_instructions = """'
+                'TODO: Write the instructions for this agent.'
+                '"""'
+                ''
+            ) -join "`n"
+            [IO.File]::WriteAllText((Join-Path $stage 'AGENT.toml'), $agentContent, $encoding)
+        }
+        [IO.Directory]::Move($stage, $destination)
+    } finally {
+        if ([IO.Directory]::Exists($stage)) {
+            foreach ($file in @('SKILL.md', 'AGENT.toml')) { [IO.File]::Delete((Join-Path $stage $file)) }
+            [IO.Directory]::Delete($stage)
+        }
+    }
     $entry = Join-Path $destination 'SKILL.md'
-    $stream = [IO.File]::Open($entry, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-    try { $stream.Write($bytes, 0, $bytes.Length) }
-    finally { $stream.Dispose() }
 
     Write-Output "The new skill file is at: $entry"
     Write-Output 'You must replace both TODO placeholders in SKILL.md before installing the skill.'
+    if ($WithAgent) {
+        Write-Output "The new agent file is at: $(Join-Path $destination 'AGENT.toml')"
+        Write-Output 'You must replace both TODO placeholders in AGENT.toml before installing the agent.'
+    }
     Write-Output 'You can install the skill for both agents in an existing project with the following command.'
     Write-Output 'You must replace [REPO DIR], [SKILL-NAME], and [PROJECT DIR] with your repository path, skill name, and target project path.'
     Write-Output "& '[REPO DIR]\scripts\install.ps1' -Skills '[SKILL-NAME]' -ProjectPath '[PROJECT DIR]'"

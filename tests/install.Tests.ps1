@@ -47,6 +47,11 @@ try {
             Assert ((Get-FileHash $actual).Hash -eq (Get-FileHash $expected).Hash) "Installed content differs: $actual"
         }
     }
+    $definition = Join-Path $fixture 'skills/review-adherence/AGENT.toml'
+    $codexAgent = Join-Path $project '.codex/agents/review-adherence.toml'
+    Assert ((Get-FileHash $codexAgent).Hash -eq (Get-FileHash $definition).Hash) 'Codex agent content differs.'
+    $claudeAgent = Get-Content -LiteralPath (Join-Path $project '.claude/agents/review-adherence.md') -Raw
+    Assert ($claudeAgent -cmatch "(?m)^name: 'review-adherence'$" -and $claudeAgent.Contains("user''s request") -and $claudeAgent.Contains('Read the changes')) 'Claude agent header or prompt differs.'
     Assert ((Run-Installer) -match 'Unchanged:') 'Repeat install was not a no-op.'
     foreach ($agentDir in @('.agents', '.claude')) {
         foreach ($resource in @('scripts/build-form.cjs', 'assets/form.html', 'assets/form.cjs', 'references/form-input.md', 'references/example-questions.json')) {
@@ -81,6 +86,14 @@ try {
     Assert (Test-Path -LiteralPath (Join-Path $testHome '.claude/skills/spec-maxx-refine/SKILL.md')) 'Combined selection omitted the spec skill.'
     $fresh = Join-Path $testRoot 'explicit project'
     New-Item -ItemType Directory -Path $fresh | Out-Null
+    foreach ($invalid in @('model = "unknown"', 'unterminated assignment')) {
+        Add-Content -LiteralPath $definition -Value ("`n" + $invalid)
+        foreach ($target in @('codex', 'claude-code')) {
+            $null = Run-Installer ("-Agent $target -Skills echo,review-adherence -Replace -ProjectPath " + (Quote $fresh)) $true
+            Assert (@(Get-ChildItem -LiteralPath $fresh -Force).Count -eq 0) 'Invalid agent caused a partial installation.'
+        }
+        Copy-Item -LiteralPath (Join-Path $repository 'skills/review-adherence/AGENT.toml') -Destination $definition -Force
+    }
     $null = Run-Installer ('-ProjectPath ' + (Quote $fresh) + ' -Skills echo,missing') $true
     Assert (-not (Test-Path -LiteralPath (Join-Path $fresh '.agents'))) 'Invalid selection partially installed.'
     $null = Run-Installer ('-ProjectPath ' + (Quote $fresh) + ' -Agent claude-code -Skills echo')
@@ -113,6 +126,13 @@ try {
     $null = Run-Installer '-Skills echo -Replace'
     Assert (Test-Path -LiteralPath (Join-Path $project '.agents/skills/echo/.resource')) 'Resource copy failed.'
     Assert (Test-Path -LiteralPath (Join-Path $project '.agents/skills/echo/references/empty')) 'Empty directory copy failed.'
+    $generator = Join-Path $fixture 'scripts/newskill.ps1'
+    & $generator fixture-plain
+    Assert ($LASTEXITCODE -eq 0 -and @(Get-ChildItem (Join-Path $fixture 'skills/fixture-plain')).Count -eq 1) 'Plain scaffold changed.'
+    & $generator fixture-agent -WithAgent
+    $template = Get-Content -LiteralPath (Join-Path $fixture 'skills/fixture-agent/AGENT.toml') -Raw
+    Assert ($LASTEXITCODE -eq 0 -and $template.Contains('name = "fixture-agent"') -and $template.Contains('TODO')) 'Agent scaffold is incomplete.'
+    $null = Run-Installer '-Skills fixture-agent'
     Write-Output "Passed $script:checks PowerShell installer checks."
 }
 finally {
