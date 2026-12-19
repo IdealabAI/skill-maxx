@@ -156,7 +156,11 @@ try {
         $entry = Join-Path $source 'SKILL.md'
         if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw "Unknown or incomplete skill: $skill" }
         $content = Get-Content -LiteralPath $entry -Raw
-        if ($content -cnotmatch ('\A---\r?\nname: ' + [regex]::Escape($skill) + '\r?\ndescription: [^\r\n]+\r?\n---(?:\r?\n|$)')) {
+        # The portable header can include an indented metadata map after the description.
+        $requiredFields = '\A---\r?\nname: ' + [regex]::Escape($skill) + '\r?\ndescription: [^\r\n]+\r?\n'
+        $mapEntry = '[^ \t\r\n:][^\r\n]*?:[ \t]+\S[^\r\n]*\r?\n'
+        $metadata = 'metadata:[ \t]*\r?\n(?<indent> +)' + $mapEntry + '(?:\k<indent>' + $mapEntry + ')*'
+        if ($content -cnotmatch ($requiredFields + '(?:' + $metadata + ')?---(?:\r?\n|$)')) {
             throw "Invalid skill metadata: $entry"
         }
         $signature = Get-TreeSignature $source

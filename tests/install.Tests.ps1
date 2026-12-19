@@ -106,6 +106,12 @@ try {
     $null = Run-Installer ('-ProjectPath ' + (Quote $fresh) + ' -Skills echo') $true
     Assert (-not (Test-Path -LiteralPath (Join-Path $fresh '.agents'))) 'Destination validation partially installed.'
     $bad = Join-Path $fixture 'skills/echo/SKILL.md'
+    $header = @('---', 'name: echo', 'description: Echoes text.', 'metadata:', '  author: maxx', '  version: "1.3.1"')
+    Set-Content -LiteralPath $bad -Value ($header + '---' + 'Echo the input.')
+    $null = Run-Installer '-Skills echo -Replace'
+    Assert ((Get-FileHash $echo).Hash -eq (Get-FileHash $bad).Hash) 'Installation changed the skill metadata.'
+    Set-Content -LiteralPath $bad -Value ($header + 'Echo the input.')
+    $null = Run-Installer '-Skills echo -Replace' $true
     Set-Content -LiteralPath $bad -Value 'Invalid metadata.'
     $null = Run-Installer '-Skills echo -Replace' $true
     Copy-Item -LiteralPath (Join-Path $repository 'skills/echo/SKILL.md') -Destination $bad -Force

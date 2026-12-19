@@ -325,7 +325,7 @@ Both installers validate the same portable subset of TOML using the tools includ
 
 ## Skill Development and Automated Validation
 
-Developers can add a folder under `skills/` whose name uses lowercase letters, digits, and single hyphens. Each folder must contain a `SKILL.md` that starts with the following four-line header. The folder name and `name` field must match. The installers deliberately validate this repository's simple header format without a YAML runtime; the description must be a nonempty, single-line YAML string. Developers should quote YAML-special characters when needed.
+Developers can add a folder under `skills/` whose name uses lowercase letters, digits, and single hyphens. Each folder must contain a `SKILL.md` that starts with the following header. The folder name and `name` field must match. The installers validate this repository's simple header format without a YAML runtime. The description must be a nonempty, single-line YAML string. Developers should quote YAML-special characters when needed.
 
 ```yaml
 ---
@@ -333,6 +333,8 @@ name: example-skill
 description: Describe the capability and the requests that should activate it.
 ---
 ```
+
+The PowerShell installer also accepts an optional `metadata:` block between the description and the closing `---`. Each entry uses the same space indentation and a single-line string value, such as `author: maxx` or `version: "1.3.1"`. The Bash installer requires the four-line header shown above.
 
 The body contains the instructions. Developers should include supporting scripts, references, or assets only when the skill needs them and use relative links within the skill folder. Both installers copy those resources and discover new folders when the selection is `all`.
 
